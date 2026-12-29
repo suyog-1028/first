@@ -20,6 +20,7 @@ import type {
 } from '../../shared/types.ts';
 import { CURRENCY_META, formatDateRange } from '../../shared/currency.ts';
 import { apiRequest } from '../lib/api.ts';
+import { auth } from '../lib/firebase.ts';
 import {
   clearChatHistory,
   deleteAiPlan,
@@ -83,6 +84,7 @@ export function AIPlannerView({ user, trips, onPlanImported }: AIPlannerViewProp
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!auth.currentUser) return;
     let active = true;
     fetchAiPlans(user.id)
       .then((loadedPlans) => {

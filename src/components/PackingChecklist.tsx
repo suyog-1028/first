@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Check, Loader2, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
+import { auth } from '../lib/firebase.ts';
 import {
   addPackingItem,
   deletePackingItem,
@@ -48,6 +49,10 @@ export function PackingChecklist({
   const [activeCategory, setActiveCategory] = useState<'All' | PackingCategory>('All');
 
   useEffect(() => {
+    if (!auth.currentUser) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError('');
     const scope = tripId

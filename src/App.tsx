@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { Loader2 } from 'lucide-react';
+import { ArrowRight, X } from 'lucide-react';
 import type { DashboardData, PublicUser, TripDetail } from '../shared/types.ts';
-import { auth } from './lib/firebase.ts';
+import { auth, firebaseProjectId } from './lib/firebase.ts';
 import {
   fetchDashboardData,
   getOrCreateUserProfile,
-  logoutFirebaseUser,
+  isDummySignInInFlight,
+  signInAsDummyUser,
   subscribeTripDetail,
 } from './lib/tripService.ts';
-import { AuthScreen } from './components/AuthScreen.tsx';
 import { AppShell, type NavTab } from './components/AppShell.tsx';
 import { DashboardView } from './components/DashboardView.tsx';
 import { TripsView } from './components/TripsView.tsx';
@@ -18,9 +18,22 @@ import { AIPlannerView } from './components/AIPlannerView.tsx';
 import { ProfileView } from './components/ProfileView.tsx';
 import { CreateTripModal, JoinTripModal } from './components/TripModals.tsx';
 
+const DEFAULT_TRAVELER: PublicUser = {
+  id: 'guest_traveler',
+  fullName: 'Aarav Mehta',
+  username: 'aarav_traveler',
+  bio: 'Weekend road trips, coastal sunsets, and local street food.',
+  preferences: 'Happy to coordinate transport, routes, and splitting group bills.',
+  avatarColor: '#0F766E',
+  createdAt: new Date().toISOString(),
+};
+
 export default function App() {
-  const [user, setUser] = useState<PublicUser | null>(null);
-  const [authChecking, setAuthChecking] = useState(true);
+  const [user, setUser] = useState<PublicUser>(DEFAULT_TRAVELER);
+  const [cloudReady, setCloudReady] = useState(false);
+  const [cloudNotice, setCloudNotice] = useState<'none' | 'anonymous_disabled'>('none');
+  const [noticeDismissed, setNoticeDismissed] = useState(false);
+  const attemptedAutoConnect = useRef(false);
 
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
@@ -37,28 +50,51 @@ export default function App() {
   const [createOpen, setCreateOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
 
-  // Firebase Auth readiness gate & session restoration
+  // Start directly into TripGenie and quietly connect a Firebase Anonymous session for Firestore sync
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      if (!fbUser) {
-        setUser(null);
-        setAuthChecking(false);
+      if (isDummySignInInFlight()) return;
+
+      if (fbUser) {
+        try {
+          const profile = await getOrCreateUserProfile(fbUser);
+          setUser(profile);
+          setCloudReady(true);
+          setCloudNotice('none');
+        } catch {
+          setCloudReady(false);
+        }
         return;
       }
+
+      if (attemptedAutoConnect.current) return;
+      attemptedAutoConnect.current = true;
+
       try {
-        const profile = await getOrCreateUserProfile(fbUser);
+        const profile = await signInAsDummyUser({
+          fullName: DEFAULT_TRAVELER.fullName,
+          usernamePrefix: 'aarav_demo',
+          bio: DEFAULT_TRAVELER.bio,
+          preferences: DEFAULT_TRAVELER.preferences,
+          avatarColor: DEFAULT_TRAVELER.avatarColor,
+        });
         setUser(profile);
-      } catch {
-        setUser(null);
-      } finally {
-        setAuthChecking(false);
+        setCloudReady(true);
+        setCloudNotice('none');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (msg === 'ANONYMOUS_DISABLED') {
+          setCloudNotice('anonymous_disabled');
+        }
+        setCloudReady(false);
       }
     });
+
     return unsubscribe;
   }, []);
 
   const loadDashboard = useCallback(async () => {
-    if (!user) return;
+    if (!cloudReady || !auth.currentUser) return;
     setDashboardLoading(true);
     setDashboardError('');
     try {
@@ -69,21 +105,17 @@ export default function App() {
     } finally {
       setDashboardLoading(false);
     }
-  }, [user]);
+  }, [cloudReady, user.id]);
 
   useEffect(() => {
-    if (user) {
+    if (cloudReady) {
       void loadDashboard();
-    } else {
-      setDashboard(null);
-      setTripDetail(null);
-      setSelectedTripId(null);
     }
-  }, [user, loadDashboard]);
+  }, [cloudReady, loadDashboard]);
 
   // Real-time Firestore listener for the currently opened trip
   useEffect(() => {
-    if (!user || !selectedTripId) return;
+    if (!cloudReady || !auth.currentUser || !selectedTripId) return;
     setTripLoading(true);
     setTripError('');
 
@@ -104,7 +136,7 @@ export default function App() {
     );
 
     return unsubscribe;
-  }, [user, selectedTripId]);
+  }, [cloudReady, user.id, selectedTripId]);
 
   const openTrip = useCallback((tripId: string, initialTab: TripTab = 'overview') => {
     setSelectedTripId(tripId);
@@ -132,35 +164,8 @@ export default function App() {
     void loadDashboard();
   };
 
-  const handleLogout = async () => {
-    try {
-      await logoutFirebaseUser();
-    } finally {
-      setUser(null);
-      setActiveTab('home');
-      setSelectedTripId(null);
-      setTripDetail(null);
-    }
-  };
-
-  if (authChecking) {
-    return (
-      <div className="min-h-screen bg-[#F8F5F0] flex items-center justify-center">
-        <div className="text-center space-y-3">
-          <div className="text-3xl font-serif font-semibold text-[#1C1917]">
-            TripGenie
-          </div>
-          <Loader2 className="w-5 h-5 animate-spin text-[#0F766E] mx-auto" />
-        </div>
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <AuthScreen onAuthenticated={(u) => setUser(u)} />;
-  }
-
   const isFullBleed = Boolean(selectedTripId) || activeTab === 'home';
+  const firebaseAuthConsoleUrl = `https://console.firebase.google.com/project/${firebaseProjectId}/authentication/providers`;
 
   return (
     <AppShell
@@ -170,6 +175,38 @@ export default function App() {
       onCreateTrip={() => setCreateOpen(true)}
       fullBleed={isFullBleed}
     >
+      {cloudNotice === 'anonymous_disabled' && !noticeDismissed && (
+        <div
+          role="status"
+          className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 text-xs sm:text-sm text-amber-950"
+        >
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                To save and sync your data in Firebase Firestore without any login screen, enable <strong>Anonymous</strong> sign-in in your Firebase Console.
+              </span>
+              <a
+                href={firebaseAuthConsoleUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#0F766E] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <span>Open Console</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </a>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNoticeDismissed(true)}
+              aria-label="Dismiss notice"
+              className="p-1 rounded-lg text-amber-900/70 hover:text-amber-950 hover:bg-amber-100 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {selectedTripId ? (
         <TripDetailView
           key={`${selectedTripId}-${selectedTripTab}`}
@@ -219,7 +256,6 @@ export default function App() {
           user={user}
           trips={dashboard?.trips ?? []}
           onUserUpdated={setUser}
-          onLogout={handleLogout}
           onOpenTrip={(id) => openTrip(id)}
         />
       )}

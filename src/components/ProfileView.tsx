@@ -9,7 +9,7 @@ interface ProfileViewProps {
   user: PublicUser;
   trips: TripSummary[];
   onUserUpdated: (user: PublicUser) => void;
-  onLogout: () => void;
+  onLogout?: () => void;
   onOpenTrip: (tripId: string) => void;
 }
 
@@ -107,14 +107,16 @@ export function ProfileView({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onLogout}
-          className="h-10 px-4 rounded-xl border border-[#DDD6C9] hover:border-red-200 hover:bg-red-50 text-sm font-medium text-[#1C1917] hover:text-red-600 inline-flex items-center justify-center gap-2 transition-colors cursor-pointer self-start sm:self-auto"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>Log out</span>
-        </button>
+        {onLogout && (
+          <button
+            type="button"
+            onClick={onLogout}
+            className="h-10 px-4 rounded-xl border border-[#DDD6C9] hover:border-red-200 hover:bg-red-50 text-sm font-medium text-[#1C1917] hover:text-red-600 inline-flex items-center justify-center gap-2 transition-colors cursor-pointer self-start sm:self-auto"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Log out</span>
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">

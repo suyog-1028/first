@@ -1,5 +1,6 @@
 import {
   createUserWithEmailAndPassword,
+  signInAnonymously,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -125,8 +126,8 @@ function deriveSafeUsername(fbUser: FirebaseUser): string {
 
 function mapAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code ?? '';
-  if (code === 'auth/operation-not-allowed') {
-    return 'Email/Password sign-in is not yet enabled in Firebase Console. Use "Continue with Google" right now, or enable Email/Password under Authentication → Sign-in method.';
+  if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
+    return 'ANONYMOUS_DISABLED';
   }
   if (code === 'auth/email-already-in-use') {
     return 'That username is already registered. Please sign in or choose another username.';
@@ -233,6 +234,169 @@ export async function getOrCreateUserProfile(fbUser: FirebaseUser): Promise<Publ
     profilePicture: profilePicture || undefined,
     createdAt: new Date().toISOString(),
   };
+}
+
+export interface DemoPersona {
+  key: string;
+  fullName: string;
+  usernamePrefix: string;
+  bio: string;
+  preferences: string;
+  avatarColor: string;
+}
+
+export const DEMO_PERSONAS: DemoPersona[] = [
+  {
+    key: 'aarav',
+    fullName: 'Aarav Mehta',
+    usernamePrefix: 'aarav_demo',
+    bio: 'Weekend road trips, coastal sunsets, and local street food.',
+    preferences: 'Happy to coordinate transport, routes, and splitting group bills.',
+    avatarColor: '#0F766E',
+  },
+  {
+    key: 'priya',
+    fullName: 'Priya Nair',
+    usernamePrefix: 'priya_demo',
+    bio: 'Hidden gems, heritage walks, and independent coffee stops.',
+    preferences: 'Enjoys picking restaurants, cafés, and day-by-day sightseeing.',
+    avatarColor: '#C2410C',
+  },
+  {
+    key: 'rohan',
+    fullName: 'Rohan Kulkarni',
+    usernamePrefix: 'rohan_demo',
+    bio: 'Smart budgets, scenic train routes, and photography spots.',
+    preferences: 'Great at finding affordable stays and keeping packing lists organized.',
+    avatarColor: '#0E7490',
+  },
+];
+
+let dummySignInInFlight = false;
+
+export function isDummySignInInFlight(): boolean {
+  return dummySignInInFlight;
+}
+
+export async function signInAsDummyUser(persona: {
+  fullName: string;
+  usernamePrefix?: string;
+  bio?: string;
+  preferences?: string;
+  avatarColor?: string;
+}): Promise<PublicUser> {
+  const fullName = clamp(persona.fullName, 80);
+  if (fullName.length < 2) {
+    throw new Error('Please enter a name of at least 2 characters.');
+  }
+
+  dummySignInInFlight = true;
+  try {
+    let fbUser = auth.currentUser;
+    if (!fbUser) {
+      const cred = await signInAnonymously(auth);
+      fbUser = cred.user;
+    }
+
+    await updateProfile(fbUser, { displayName: fullName }).catch(() => {});
+
+    const userRef = doc(db, 'users', fbUser.uid);
+    const snap = await getDoc(userRef);
+
+    const bio = clamp(persona.bio ?? 'Exploring trips with friends.', 240);
+    const preferences = clamp(persona.preferences ?? '', 240);
+
+    if (snap.exists()) {
+      const existing = snap.data() as Record<string, unknown>;
+      const batch = writeBatch(db);
+      batch.update(userRef, {
+        fullName,
+        bio,
+        preferences,
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'publicUsers', fbUser.uid), {
+        fullName,
+        bio,
+        preferences,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      return {
+        ...mapPrivateDocToPublicUser(existing),
+        fullName,
+        bio,
+        preferences,
+      };
+    }
+
+    const basePrefix = (persona.usernamePrefix ?? fullName)
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '')
+      .slice(0, 16);
+    const suffix = fbUser.uid.replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 5) || 'demo';
+    let candidate = `${basePrefix.length >= 3 ? basePrefix : `guest_${suffix}`}_${suffix}`.slice(0, 24);
+    const claimSnap = await getDoc(doc(db, 'usernames', candidate)).catch(() => null);
+    if (claimSnap && claimSnap.exists()) {
+      candidate = `tg_${fbUser.uid.replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 12)}_${Date.now().toString(36).slice(-4)}`.slice(0, 24);
+    }
+
+    const avatarColor = persona.avatarColor ?? pickAvatarColor(candidate);
+    const email = `${candidate}@demo.tripgenie.app`;
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'usernames', candidate), {
+      uid: fbUser.uid,
+      usernameLowercase: candidate,
+      createdAt: serverTimestamp(),
+    });
+    batch.set(userRef, {
+      uid: fbUser.uid,
+      fullName,
+      username: candidate,
+      usernameLowercase: candidate,
+      email,
+      bio,
+      preferences,
+      avatarColor,
+      profilePicture: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'publicUsers', fbUser.uid), {
+      uid: fbUser.uid,
+      fullName,
+      username: candidate,
+      usernameLowercase: candidate,
+      bio,
+      preferences,
+      avatarColor,
+      profilePicture: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `users/${fbUser.uid}`);
+    }
+
+    return {
+      id: fbUser.uid,
+      fullName,
+      username: candidate,
+      bio,
+      preferences,
+      avatarColor,
+      createdAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('{')) throw err;
+    throw new Error(mapAuthError(err));
+  } finally {
+    dummySignInInFlight = false;
+  }
 }
 
 export async function signInWithGoogleAccount(): Promise<PublicUser> {
