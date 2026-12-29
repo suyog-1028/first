@@ -1,0 +1,727 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL PRIMITIVES ====================
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidCurrency(val) {
+      return val is string && val in ['INR', 'USD', 'EUR', 'GBP'];
+    }
+
+    function isValidCoverTheme(val) {
+      return val is string && val in ['goa', 'manali', 'jaipur', 'kerala', 'planner'];
+    }
+
+    function isTripMember(tripId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/trips/$(tripId)/members/$(request.auth.uid));
+    }
+
+    function isTripAdmin(tripId) {
+      return isTripMember(tripId)
+        && get(/databases/$(database)/documents/trips/$(tripId)/members/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+    function isValidPrivateUser(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'username', 'usernameLowercase', 'email',
+          'bio', 'preferences', 'avatarColor', 'profilePicture', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'username', 'usernameLowercase', 'email',
+          'bio', 'preferences', 'avatarColor', 'profilePicture', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 24 && data.username.matches('^[a-zA-Z0-9_]+$')
+        && data.usernameLowercase is string && data.usernameLowercase.size() >= 3 && data.usernameLowercase.size() <= 24 && data.usernameLowercase.matches('^[a-z0-9_]+$')
+        && data.email is string && data.email.size() <= 254
+        && data.bio is string && data.bio.size() <= 240
+        && data.preferences is string && data.preferences.size() <= 240
+        && isHexColor(data.avatarColor)
+        && data.profilePicture is string && data.profilePicture.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicUser(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'username', 'usernameLowercase',
+          'bio', 'preferences', 'avatarColor', 'profilePicture', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'username', 'usernameLowercase',
+          'bio', 'preferences', 'avatarColor', 'profilePicture', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 24 && data.username.matches('^[a-zA-Z0-9_]+$')
+        && data.usernameLowercase is string && data.usernameLowercase.size() >= 3 && data.usernameLowercase.size() <= 24 && data.usernameLowercase.matches('^[a-z0-9_]+$')
+        && data.bio is string && data.bio.size() <= 240
+        && data.preferences is string && data.preferences.size() <= 240
+        && isHexColor(data.avatarColor)
+        && data.profilePicture is string && data.profilePicture.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsernameClaim(data, usernameLower) {
+      return data.keys().hasAll(['uid', 'usernameLowercase', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'usernameLowercase', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid
+        && data.usernameLowercase is string && data.usernameLowercase == usernameLower
+        && data.usernameLowercase.size() >= 3 && data.usernameLowercase.size() <= 24
+        && data.usernameLowercase.matches('^[a-z0-9_]+$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserTripRef(data, tripId) {
+      return data.keys().hasAll(['tripId', 'role', 'joinedAt'])
+        && data.keys().hasOnly(['tripId', 'role', 'joinedAt'])
+        && data.tripId is string && data.tripId == tripId && isValidId(data.tripId)
+        && data.role is string && data.role in ['admin', 'member']
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidInviteCode(data, code) {
+      return data.keys().hasAll(['code', 'tripId', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['code', 'tripId', 'createdBy', 'createdAt'])
+        && data.code is string && data.code == code && data.code.size() >= 4 && data.code.size() <= 16
+        && data.code.matches('^[A-Z0-9]+$')
+        && data.tripId is string && isValidId(data.tripId)
+        && data.createdBy is string && data.createdBy == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTrip(data, tripId) {
+      return data.keys().hasAll([
+          'tripId', 'tripName', 'destination', 'startingLocation', 'startDate', 'endDate',
+          'totalBudget', 'currency', 'description', 'invitationCode', 'coverTheme',
+          'createdBy', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'tripId', 'tripName', 'destination', 'startingLocation', 'startDate', 'endDate',
+          'totalBudget', 'currency', 'description', 'invitationCode', 'coverTheme',
+          'createdBy', 'status', 'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.tripId is string && data.tripId == tripId && isValidId(data.tripId)
+        && data.tripName is string && data.tripName.size() >= 2 && data.tripName.size() <= 80
+        && data.destination is string && data.destination.size() >= 2 && data.destination.size() <= 100
+        && data.startingLocation is string && data.startingLocation.size() <= 100
+        && isIsoDate(data.startDate)
+        && isIsoDate(data.endDate)
+        && data.endDate >= data.startDate
+        && data.totalBudget is int && data.totalBudget > 0 && data.totalBudget <= 100000000000
+        && isValidCurrency(data.currency)
+        && data.description is string && data.description.size() <= 500
+        && data.invitationCode is string && data.invitationCode.size() >= 4 && data.invitationCode.size() <= 16 && data.invitationCode.matches('^[A-Z0-9]+$')
+        && isValidCoverTheme(data.coverTheme)
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.status is string && data.status in ['upcoming', 'active', 'completed']
+        && (!('isDemo' in data) || data.isDemo is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTripMember(data, tripId, memberId) {
+      return data.keys().hasAll([
+          'userId', 'tripId', 'role', 'fullName', 'username',
+          'avatarColor', 'preferences', 'profilePicture', 'joinedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'tripId', 'role', 'fullName', 'username',
+          'avatarColor', 'preferences', 'profilePicture', 'inviteCode', 'joinedAt'
+        ])
+        && data.userId is string && data.userId == memberId && isValidId(data.userId)
+        && data.tripId is string && data.tripId == tripId && isValidId(data.tripId)
+        && data.role is string && data.role in ['admin', 'member']
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
+        && isHexColor(data.avatarColor)
+        && data.preferences is string && data.preferences.size() <= 240
+        && data.profilePicture is string && data.profilePicture.size() <= 500
+        && (!('inviteCode' in data) || (data.inviteCode is string && data.inviteCode.size() <= 16))
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidExpense(data, tripId, expenseId) {
+      return data.keys().hasAll([
+          'expenseId', 'tripId', 'title', 'amountInMinorUnits', 'currency', 'paidBy',
+          'category', 'date', 'description', 'splitType', 'participants', 'customShares',
+          'createdBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'expenseId', 'tripId', 'title', 'amountInMinorUnits', 'currency', 'paidBy',
+          'category', 'date', 'description', 'splitType', 'participants', 'customShares',
+          'createdBy', 'isDemo', 'createdAt'
+        ])
+        && data.expenseId is string && data.expenseId == expenseId && isValidId(data.expenseId)
+        && data.tripId is string && data.tripId == tripId && isValidId(data.tripId)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
+        && data.amountInMinorUnits is int && data.amountInMinorUnits > 0 && data.amountInMinorUnits <= 100000000000
+        && isValidCurrency(data.currency)
+        && data.paidBy is string && isValidId(data.paidBy)
+        && data.category is string && data.category in ['Hotel', 'Food', 'Transportation', 'Activities', 'Shopping', 'Other']
+        && isIsoDate(data.date)
+        && data.description is string && data.description.size() <= 320
+        && data.splitType is string && data.splitType in ['equal', 'custom']
+        && data.participants is list && data.participants.size() >= 1 && data.participants.size() <= 50
+        && data.participants[0] is string
+        && data.customShares is map && data.customShares.size() <= 50
+        && data.createdBy is string && isValidId(data.createdBy)
+        && (!('isDemo' in data) || data.isDemo is bool)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSettlement(data, tripId, settlementId) {
+      return data.keys().hasAll([
+          'settlementId', 'tripId', 'fromUserId', 'toUserId', 'amountInMinorUnits',
+          'currency', 'status', 'note', 'initiatedBy', 'createdAt', 'paidAt'
+        ])
+        && data.keys().hasOnly([
+          'settlementId', 'tripId', 'fromUserId', 'toUserId', 'amountInMinorUnits',
+          'currency', 'status', 'note', 'initiatedBy', 'createdAt', 'paidAt', 'confirmedAt'
+        ])
+        && data.settlementId is string && data.settlementId == settlementId && isValidId(data.settlementId)
+        && data.tripId is string && data.tripId == tripId && isValidId(data.tripId)
+        && data.fromUserId is string && isValidId(data.fromUserId)
+        && data.toUserId is string && isValidId(data.toUserId)
+        && data.fromUserId != data.toUserId
+        && data.amountInMinorUnits is int && data.amountInMinorUnits > 0 && data.amountInMinorUnits <= 100000000000
+        && isValidCurrency(data.currency)
+        && data.status is string && data.status in ['marked_paid', 'confirmed']
+        && data.note is string && data.note.size() <= 160
+        && data.initiatedBy is string && isValidId(data.initiatedBy)
+        && data.createdAt is timestamp
+        && data.paidAt is timestamp
+        && (!('confirmedAt' in data) || data.confirmedAt is timestamp);
+    }
+
+    function isValidTask(data, tripId, taskId) {
+      return data.keys().hasAll([
+          'taskId', 'tripId', 'title', 'description', 'assignedTo',
+          'createdBy', 'dueDate', 'priority', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'taskId', 'tripId', 'title', 'description', 'assignedTo',
+          'createdBy', 'dueDate', 'priority', 'status', 'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.taskId is string && data.taskId == taskId && isValidId(data.taskId)
+        && data.tripId is string && data.tripId == tripId && isValidId(data.tripId)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
+        && data.description is string && data.description.size() <= 320
+        && data.assignedTo is string && data.assignedTo.size() <= 128
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.dueDate is string && (data.dueDate.size() == 0 || isIsoDate(data.dueDate))
+        && data.priority is string && data.priority in ['Low', 'Medium', 'High']
+        && data.status is string && data.status in ['To Do', 'In Progress', 'Completed']
+        && (!('isDemo' in data) || data.isDemo is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidItineraryItem(data, tripId, itineraryId) {
+      return data.keys().hasAll([
+          'itineraryId', 'tripId', 'activityName', 'location', 'date', 'time',
+          'description', 'estimatedCostMinor', 'createdBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'itineraryId', 'tripId', 'activityName', 'location', 'date', 'time',
+          'description', 'estimatedCostMinor', 'category', 'vibe', 'insiderTip',
+          'createdBy', 'isDemo', 'createdAt'
+        ])
+        && data.itineraryId is string && data.itineraryId == itineraryId && isValidId(data.itineraryId)
+        && data.tripId is string && data.tripId == tripId && isValidId(data.tripId)
+        && data.activityName is string && data.activityName.size() >= 2 && data.activityName.size() <= 100
+        && data.location is string && data.location.size() <= 120
+        && isIsoDate(data.date)
+        && data.time is string && data.time.size() <= 10
+        && data.description is string && data.description.size() <= 320
+        && data.estimatedCostMinor is int && data.estimatedCostMinor >= 0 && data.estimatedCostMinor <= 100000000000
+        && (!('category' in data) || (data.category is string && data.category in ['Food', 'Sightseeing', 'Transit', 'Hidden Gem']))
+        && (!('vibe' in data) || (data.vibe is string && data.vibe in ['Must-See', 'Foodie', 'Relax', 'Photo Spots']))
+        && (!('insiderTip' in data) || (data.insiderTip is string && data.insiderTip.size() <= 260))
+        && data.createdBy is string && isValidId(data.createdBy)
+        && (!('isDemo' in data) || data.isDemo is bool)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAIPlan(data, userId, planId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'startingLocation', 'destination', 'startDate', 'endDate',
+          'travellers', 'totalBudget', 'currency', 'interests', 'travelStyle',
+          'summary', 'affordableSuggestions', 'transportationSuggestions',
+          'placesToVisit', 'foodHighlights', 'estimatedCosts', 'itinerary',
+          'pricingNote', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'tripId', 'startingLocation', 'destination', 'startDate', 'endDate',
+          'travellers', 'totalBudget', 'currency', 'interests', 'travelStyle',
+          'summary', 'affordableSuggestions', 'transportationSuggestions',
+          'placesToVisit', 'foodHighlights', 'estimatedCosts', 'itinerary',
+          'pricingNote', 'createdAt'
+        ])
+        && data.id is string && data.id == planId && isValidId(data.id)
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && (!('tripId' in data) || (data.tripId is string && data.tripId.size() <= 128))
+        && data.startingLocation is string && data.startingLocation.size() <= 100
+        && data.destination is string && data.destination.size() <= 100
+        && isIsoDate(data.startDate)
+        && isIsoDate(data.endDate)
+        && data.travellers is int && data.travellers >= 1 && data.travellers <= 30
+        && data.totalBudget is number && data.totalBudget > 0
+        && isValidCurrency(data.currency)
+        && data.interests is string && data.interests.size() <= 240
+        && data.travelStyle is string && data.travelStyle in ['Budget', 'Balanced', 'Premium']
+        && data.summary is string && data.summary.size() <= 1200
+        && data.affordableSuggestions is list && data.affordableSuggestions.size() <= 20
+        && (data.affordableSuggestions.size() == 0 || data.affordableSuggestions[0] is string)
+        && data.transportationSuggestions is list && data.transportationSuggestions.size() <= 20
+        && (data.transportationSuggestions.size() == 0 || data.transportationSuggestions[0] is string)
+        && data.placesToVisit is list && data.placesToVisit.size() <= 30
+        && (data.placesToVisit.size() == 0 || data.placesToVisit[0] is string)
+        && data.foodHighlights is list && data.foodHighlights.size() <= 30
+        && (data.foodHighlights.size() == 0 || data.foodHighlights[0] is string)
+        && data.estimatedCosts is map && data.estimatedCosts.size() <= 10
+        && data.itinerary is list && data.itinerary.size() <= 31
+        && data.pricingNote is string && data.pricingNote.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChatMessage(data, userId, messageId) {
+      return data.keys().hasAll(['id', 'userId', 'role', 'content', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'role', 'content', 'createdAt'])
+        && data.id is string && data.id == messageId && isValidId(data.id)
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.role is string && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPackingItem(data, itemId) {
+      return data.keys().hasAll([
+          'itemId', 'label', 'category', 'checked', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'itemId', 'label', 'category', 'checked', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.itemId is string && data.itemId == itemId && isValidId(data.itemId)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 90
+        && data.category is string && data.category in ['Documents', 'Apparel', 'Essentials', 'Tech']
+        && data.checked is bool
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ==================== USERS (PII ISOLATED) ====================
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidPrivateUser(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidPrivateUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().username == existing().username
+        && incoming().usernameLowercase == existing().usernameLowercase
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'bio', 'preferences', 'profilePicture', 'updatedAt']);
+      allow delete: if false;
+
+      // User's personal trip index
+      match /tripRefs/{tripId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(tripId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(tripId)
+          && isValidUserTripRef(incoming(), tripId)
+          && incoming().joinedAt == request.time
+          && existsAfter(/databases/$(database)/documents/trips/$(tripId)/members/$(userId))
+          && incoming().role == getAfter(/databases/$(database)/documents/trips/$(tripId)/members/$(userId)).data.role;
+        allow update: if false;
+        allow delete: if isValidId(userId)
+          && isValidId(tripId)
+          && (isOwner(userId) || isTripAdmin(tripId));
+      }
+
+      // User's saved AI travel plans
+      match /aiPlans/{planId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(planId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(planId)
+          && isValidAIPlan(incoming(), userId, planId)
+          && incoming().createdAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(planId)
+          && isValidAIPlan(incoming(), userId, planId)
+          && incoming().userId == existing().userId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['tripId']);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(planId);
+      }
+
+      // User's private Ask TripGenie chat history
+      match /chatHistory/{messageId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(messageId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming(), userId, messageId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(messageId);
+      }
+
+      // User's personal packing & prep checklist items
+      match /packingItems/{itemId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(itemId)
+          && isValidPackingItem(incoming(), itemId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(itemId)
+          && isValidPackingItem(incoming(), itemId)
+          && incoming().itemId == existing().itemId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'category', 'checked', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(itemId);
+      }
+    }
+
+    // ==================== PUBLIC USERS (NO PII, NO LIST) ====================
+    match /publicUsers/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidPublicUser(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidPublicUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().username == existing().username
+        && incoming().usernameLowercase == existing().usernameLowercase
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'bio', 'preferences', 'profilePicture', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ==================== UNIQUE USERNAMES ====================
+    match /usernames/{usernameLower} {
+      allow get: if isSignedIn() && isValidId(usernameLower);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(usernameLower)
+        && isValidUsernameClaim(incoming(), usernameLower)
+        && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/usernames/$(usernameLower));
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ==================== INVITE CODES (DIRECT LOOKUP ONLY) ====================
+    match /inviteCodes/{code} {
+      allow get: if isSignedIn() && code is string && code.size() >= 4 && code.size() <= 16 && code.matches('^[A-Z0-9]+$');
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidInviteCode(incoming(), code)
+        && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/inviteCodes/$(code))
+        && existsAfter(/databases/$(database)/documents/trips/$(incoming().tripId));
+      allow update: if false;
+      allow delete: if isSignedIn() && isTripAdmin(existing().tripId);
+    }
+
+    // ==================== TRIPS ====================
+    match /trips/{tripId} {
+      allow get: if isValidId(tripId) && isTripMember(tripId);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(tripId)
+        && isValidTrip(incoming(), tripId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/trips/$(tripId)/members/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/inviteCodes/$(incoming().invitationCode));
+      allow update: if isValidId(tripId)
+        && isValidTrip(incoming(), tripId)
+        && isTripAdmin(tripId)
+        && incoming().tripId == existing().tripId
+        && incoming().createdBy == existing().createdBy
+        && incoming().invitationCode == existing().invitationCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['tripName', 'destination', 'startingLocation', 'startDate', 'endDate', 'totalBudget', 'currency', 'description', 'coverTheme', 'status', 'updatedAt']);
+      allow delete: if isValidId(tripId) && isTripAdmin(tripId);
+
+      // -------------------- TRIP MEMBERS (MASTER GATE) --------------------
+      match /members/{memberId} {
+        allow get: if isValidId(tripId) && isValidId(memberId) && isTripMember(tripId);
+        allow list: if isTripMember(tripId);
+        allow create: if isSignedIn()
+          && isValidId(tripId)
+          && isValidId(memberId)
+          && memberId == request.auth.uid
+          && isValidTripMember(incoming(), tripId, memberId)
+          && incoming().joinedAt == request.time
+          && (
+            // Action: Creator joins new trip as admin
+            (
+              incoming().role == 'admin'
+              && getAfter(/databases/$(database)/documents/trips/$(tripId)).data.createdBy == request.auth.uid
+            )
+            ||
+            // Action: Friend joins existing trip as member via valid invite code
+            (
+              incoming().role == 'member'
+              && ('inviteCode' in incoming())
+              && incoming().inviteCode == get(/databases/$(database)/documents/trips/$(tripId)).data.invitationCode
+            )
+          );
+        allow update: if isValidId(tripId)
+          && isValidId(memberId)
+          && isValidTripMember(incoming(), tripId, memberId)
+          && isTripMember(tripId)
+          && incoming().userId == existing().userId
+          && incoming().tripId == existing().tripId
+          && incoming().joinedAt == existing().joinedAt
+          && (
+            // Action: Self profile sync (cannot change role)
+            (
+              memberId == request.auth.uid
+              && incoming().role == existing().role
+              && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'preferences', 'profilePicture'])
+            )
+            ||
+            // Action: Admin updates member role
+            (
+              isTripAdmin(tripId)
+              && memberId != request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role'])
+            )
+          );
+        allow delete: if isValidId(tripId)
+          && isValidId(memberId)
+          && (
+            // Action: Admin removes another member
+            (isTripAdmin(tripId) && memberId != request.auth.uid)
+            ||
+            // Action: Non-admin member leaves trip
+            (isOwner(memberId) && isTripMember(tripId) && existing().role == 'member')
+          );
+      }
+
+      // -------------------- EXPENSES --------------------
+      match /expenses/{expenseId} {
+        allow get: if isValidId(tripId) && isValidId(expenseId) && isTripMember(tripId);
+        allow list: if isTripMember(tripId);
+        allow create: if isValidId(tripId)
+          && isValidId(expenseId)
+          && isTripMember(tripId)
+          && isValidExpense(incoming(), tripId, expenseId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/trips/$(tripId)/members/$(incoming().paidBy));
+        allow update: if isValidId(tripId)
+          && isValidId(expenseId)
+          && isValidExpense(incoming(), tripId, expenseId)
+          && isTripMember(tripId)
+          && (existing().createdBy == request.auth.uid || existing().paidBy == request.auth.uid || isTripAdmin(tripId))
+          && incoming().expenseId == existing().expenseId
+          && incoming().tripId == existing().tripId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amountInMinorUnits', 'paidBy', 'category', 'date', 'description', 'splitType', 'participants', 'customShares']);
+        allow delete: if isValidId(tripId)
+          && isValidId(expenseId)
+          && isTripMember(tripId)
+          && (existing().createdBy == request.auth.uid || existing().paidBy == request.auth.uid || isTripAdmin(tripId));
+      }
+
+      // -------------------- SETTLEMENTS (TWO-STEP + TERMINAL LOCK) --------------------
+      match /settlements/{settlementId} {
+        allow get: if isValidId(tripId) && isValidId(settlementId) && isTripMember(tripId);
+        allow list: if isTripMember(tripId);
+        allow create: if isValidId(tripId)
+          && isValidId(settlementId)
+          && isTripMember(tripId)
+          && isValidSettlement(incoming(), tripId, settlementId)
+          && incoming().fromUserId == request.auth.uid
+          && incoming().initiatedBy == request.auth.uid
+          && incoming().status == 'marked_paid'
+          && !('confirmedAt' in incoming())
+          && incoming().createdAt == request.time
+          && incoming().paidAt == request.time
+          && exists(/databases/$(database)/documents/trips/$(tripId)/members/$(incoming().toUserId));
+        allow update: if isValidId(tripId)
+          && isValidId(settlementId)
+          && isValidSettlement(incoming(), tripId, settlementId)
+          && isTripMember(tripId)
+          // Terminal state lock: confirmed settlements cannot be altered
+          && existing().status == 'marked_paid'
+          // Only receiver can confirm receipt
+          && existing().toUserId == request.auth.uid
+          && incoming().status == 'confirmed'
+          && incoming().confirmedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'confirmedAt']);
+        allow delete: if isValidId(tripId)
+          && isValidId(settlementId)
+          && isTripMember(tripId)
+          && existing().status == 'marked_paid'
+          && (existing().fromUserId == request.auth.uid || existing().toUserId == request.auth.uid);
+      }
+
+      // -------------------- TASKS --------------------
+      match /tasks/{taskId} {
+        allow get: if isValidId(tripId) && isValidId(taskId) && isTripMember(tripId);
+        allow list: if isTripMember(tripId);
+        allow create: if isValidId(tripId)
+          && isValidId(taskId)
+          && isTripMember(tripId)
+          && isValidTask(incoming(), tripId, taskId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (incoming().assignedTo == '' || exists(/databases/$(database)/documents/trips/$(tripId)/members/$(incoming().assignedTo)));
+        allow update: if isValidId(tripId)
+          && isValidId(taskId)
+          && isValidTask(incoming(), tripId, taskId)
+          && isTripMember(tripId)
+          && incoming().taskId == existing().taskId
+          && incoming().tripId == existing().tripId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Any trip member updates task status
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            ||
+            // Action: Trip admin updates assignment or task details (incl. AI approval batch)
+            (
+              isTripAdmin(tripId)
+              && (incoming().assignedTo == '' || exists(/databases/$(database)/documents/trips/$(tripId)/members/$(incoming().assignedTo)))
+              && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'assignedTo', 'dueDate', 'priority', 'status', 'updatedAt'])
+            )
+            ||
+            // Action: Task creator updates task details (excluding reassigning unless admin)
+            (
+              existing().createdBy == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'dueDate', 'priority', 'status', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(tripId)
+          && isValidId(taskId)
+          && isTripMember(tripId)
+          && (existing().createdBy == request.auth.uid || isTripAdmin(tripId));
+      }
+
+      // -------------------- ITINERARY --------------------
+      match /itinerary/{itineraryId} {
+        allow get: if isValidId(tripId) && isValidId(itineraryId) && isTripMember(tripId);
+        allow list: if isTripMember(tripId);
+        allow create: if isValidId(tripId)
+          && isValidId(itineraryId)
+          && isTripMember(tripId)
+          && isValidItineraryItem(incoming(), tripId, itineraryId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(tripId)
+          && isValidId(itineraryId)
+          && isValidItineraryItem(incoming(), tripId, itineraryId)
+          && isTripMember(tripId)
+          && (existing().createdBy == request.auth.uid || isTripAdmin(tripId))
+          && incoming().itineraryId == existing().itineraryId
+          && incoming().tripId == existing().tripId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['activityName', 'location', 'date', 'time', 'description', 'estimatedCostMinor', 'category', 'vibe', 'insiderTip']);
+        allow delete: if isValidId(tripId)
+          && isValidId(itineraryId)
+          && isTripMember(tripId)
+          && (existing().createdBy == request.auth.uid || isTripAdmin(tripId));
+      }
+
+      // -------------------- PACKING CHECKLIST --------------------
+      match /packingItems/{itemId} {
+        allow get: if isValidId(tripId) && isValidId(itemId) && isTripMember(tripId);
+        allow list: if isTripMember(tripId);
+        allow create: if isSignedIn()
+          && isValidId(tripId)
+          && isValidId(itemId)
+          && isValidPackingItem(incoming(), itemId)
+          && isTripMember(tripId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn()
+          && isValidId(tripId)
+          && isValidId(itemId)
+          && isValidPackingItem(incoming(), itemId)
+          && isTripMember(tripId)
+          && incoming().itemId == existing().itemId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'category', 'checked', 'updatedAt']);
+        allow delete: if isValidId(tripId) && isValidId(itemId) && isTripMember(tripId);
+      }
+    }
+  }
+}

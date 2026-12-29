@@ -1,0 +1,810 @@
+{
+  "entities": {
+    "PrivateUser": {
+      "title": "PrivateUser",
+      "description": "Private user account profile containing email and account metadata. Strictly owner-read and owner-write.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "User full display name.",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "username": {
+          "type": "string",
+          "description": "Unique public handle.",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "usernameLowercase": {
+          "type": "string",
+          "description": "Lowercase normalized username.",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address (isolated in private profile).",
+          "maxLength": 254
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short optional travel bio.",
+          "maxLength": 240
+        },
+        "preferences": {
+          "type": "string",
+          "description": "Task and travel preferences.",
+          "maxLength": 240
+        },
+        "avatarColor": {
+          "type": "string",
+          "description": "Hex color for fallback initials avatar.",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "profilePicture": {
+          "type": "string",
+          "description": "Optional Firebase Storage download URL for profile photo.",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["uid", "fullName", "username", "usernameLowercase", "email", "bio", "preferences", "avatarColor", "profilePicture", "createdAt", "updatedAt"]
+    },
+    "PublicUser": {
+      "title": "PublicUser",
+      "description": "Non-PII public profile visible to signed-in users by direct UID lookup only (no list queries, no email).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "usernameLowercase": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "preferences": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "avatarColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "profilePicture": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "fullName", "username", "usernameLowercase", "bio", "preferences", "avatarColor", "profilePicture", "createdAt", "updatedAt"]
+    },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Immutable uniqueness reservation document mapping lowercase username to owner UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "usernameLowercase": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "usernameLowercase", "createdAt"]
+    },
+    "UserTripRef": {
+      "title": "UserTripRef",
+      "description": "Owner-scoped index pointing to trips a user belongs to so dashboards never require collection scans.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "member"]
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["tripId", "role", "joinedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Direct-lookup invitation code mapping code to tripId. List queries are forbidden.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "tripId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "tripId", "createdBy", "createdAt"]
+    },
+    "Trip": {
+      "title": "Trip",
+      "description": "Group trip master record. Access is derived from trips/{tripId}/members/{uid} subcollection.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tripName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "destination": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "startingLocation": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "startDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "endDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "totalBudget": {
+          "type": "integer",
+          "description": "Total group budget stored in integer minor units (paise/cents)."
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR", "USD", "EUR", "GBP"]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "invitationCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "coverTheme": {
+          "type": "string",
+          "enum": ["goa", "manali", "jaipur", "kerala", "planner"]
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["upcoming", "active", "completed"]
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["tripId", "tripName", "destination", "startingLocation", "startDate", "endDate", "totalBudget", "currency", "description", "invitationCode", "coverTheme", "createdBy", "status", "createdAt", "updatedAt"]
+    },
+    "TripMember": {
+      "title": "TripMember",
+      "description": "Subcollection membership record serving as the Master Gate for trip authorization.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tripId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "member"]
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "avatarColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "preferences": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "profilePicture": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "inviteCode": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "tripId", "role", "fullName", "username", "avatarColor", "preferences", "profilePicture", "joinedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Group expense stored with exact integer minor units.",
+      "type": "object",
+      "properties": {
+        "expenseId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tripId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "amountInMinorUnits": {
+          "type": "integer"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR", "USD", "EUR", "GBP"]
+        },
+        "paidBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Hotel", "Food", "Transportation", "Activities", "Shopping", "Other"]
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "splitType": {
+          "type": "string",
+          "enum": ["equal", "custom"]
+        },
+        "participants": {
+          "type": "array",
+          "description": "Bounded list of participant UIDs (max 50)."
+        },
+        "customShares": {
+          "type": "object",
+          "description": "Map of userId to integer minor-unit share amount."
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["expenseId", "tripId", "title", "amountInMinorUnits", "currency", "paidBy", "category", "date", "description", "splitType", "participants", "customShares", "createdBy", "createdAt"]
+    },
+    "Settlement": {
+      "title": "Settlement",
+      "description": "Two-step settlement record. Only receiver can transition marked_paid to confirmed.",
+      "type": "object",
+      "properties": {
+        "settlementId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tripId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromUserId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toUserId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "amountInMinorUnits": {
+          "type": "integer"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR", "USD", "EUR", "GBP"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["marked_paid", "confirmed"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "initiatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "paidAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "confirmedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["settlementId", "tripId", "fromUserId", "toUserId", "amountInMinorUnits", "currency", "status", "note", "initiatedBy", "createdAt", "paidAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Shared group task with priority, status, and optional assignee.",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tripId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "assignedTo": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["Low", "Medium", "High"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["To Do", "In Progress", "Completed"]
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["taskId", "tripId", "title", "description", "assignedTo", "createdBy", "dueDate", "priority", "status", "createdAt", "updatedAt"]
+    },
+    "ItineraryItem": {
+      "title": "ItineraryItem",
+      "description": "Scheduled activity stop inside a trip itinerary.",
+      "type": "object",
+      "properties": {
+        "itineraryId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tripId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activityName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "time": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "estimatedCostMinor": {
+          "type": "integer"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Food", "Sightseeing", "Transit", "Hidden Gem"]
+        },
+        "vibe": {
+          "type": "string",
+          "enum": ["Must-See", "Foodie", "Relax", "Photo Spots"]
+        },
+        "insiderTip": {
+          "type": "string",
+          "maxLength": 260
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["itineraryId", "tripId", "activityName", "location", "date", "time", "description", "estimatedCostMinor", "createdBy", "createdAt"]
+    },
+    "AIPlan": {
+      "title": "AIPlan",
+      "description": "User-saved AI travel plan generated server-side by Gemini.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tripId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "startingLocation": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "destination": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "startDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "endDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "travellers": {
+          "type": "integer"
+        },
+        "totalBudget": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR", "USD", "EUR", "GBP"]
+        },
+        "interests": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "travelStyle": {
+          "type": "string",
+          "enum": ["Budget", "Balanced", "Premium"]
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "affordableSuggestions": {
+          "type": "array"
+        },
+        "transportationSuggestions": {
+          "type": "array"
+        },
+        "placesToVisit": {
+          "type": "array"
+        },
+        "foodHighlights": {
+          "type": "array"
+        },
+        "estimatedCosts": {
+          "type": "object"
+        },
+        "itinerary": {
+          "type": "array"
+        },
+        "pricingNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "startingLocation", "destination", "startDate", "endDate", "travellers", "totalBudget", "currency", "interests", "travelStyle", "summary", "affordableSuggestions", "transportationSuggestions", "placesToVisit", "foodHighlights", "estimatedCosts", "itinerary", "pricingNote", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Private Ask TripGenie conversation message.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"]
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "role", "content", "createdAt"]
+    },
+    "PackingItem": {
+      "title": "PackingItem",
+      "description": "Packing and prep checklist item synced in Firestore either per user or per group trip.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 90
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Documents", "Apparel", "Essentials", "Tech"]
+        },
+        "checked": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["itemId", "label", "category", "checked", "createdBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateUser" },
+      "description": "Private user account profiles containing PII (email). Strictly owner-only."
+    },
+    "/publicUsers/{userId}": {
+      "schema": { "$ref": "#/entities/PublicUser" },
+      "description": "Non-PII public profile cards accessible by direct UID get only."
+    },
+    "/usernames/{usernameLower}": {
+      "schema": { "$ref": "#/entities/UsernameClaim" },
+      "description": "Immutable unique username claims for registration."
+    },
+    "/users/{userId}/tripRefs/{tripId}": {
+      "schema": { "$ref": "#/entities/UserTripRef" },
+      "description": "Owner-scoped index of joined trips."
+    },
+    "/users/{userId}/aiPlans/{planId}": {
+      "schema": { "$ref": "#/entities/AIPlan" },
+      "description": "Private saved Gemini travel plans."
+    },
+    "/users/{userId}/chatHistory/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Private Ask TripGenie chat history."
+    },
+    "/users/{userId}/packingItems/{itemId}": {
+      "schema": { "$ref": "#/entities/PackingItem" },
+      "description": "Owner-scoped personal packing checklist items."
+    },
+    "/inviteCodes/{code}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Direct-lookup invitation codes mapping to tripId."
+    },
+    "/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/Trip" },
+      "description": "Group trip documents protected by member subcollection."
+    },
+    "/trips/{tripId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/TripMember" },
+      "description": "Subcollection membership records serving as Master Gate."
+    },
+    "/trips/{tripId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Trip expenses stored in exact integer minor units."
+    },
+    "/trips/{tripId}/settlements/{settlementId}": {
+      "schema": { "$ref": "#/entities/Settlement" },
+      "description": "Two-step settlement records with receiver-only confirmation."
+    },
+    "/trips/{tripId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Shared trip tasks with role-tiered updates."
+    },
+    "/trips/{tripId}/itinerary/{itineraryId}": {
+      "schema": { "$ref": "#/entities/ItineraryItem" },
+      "description": "Day-by-day trip itinerary items."
+    },
+    "/trips/{tripId}/packingItems/{itemId}": {
+      "schema": { "$ref": "#/entities/PackingItem" },
+      "description": "Shared trip packing checklist items protected by Master Gate."
+    }
+  }
+}
